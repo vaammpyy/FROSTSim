@@ -281,6 +281,15 @@ class SPOTS:
 
         self.spot_segments = spot_patches
 
+class FLARES:
+    """
+    Flares object.
+    """
+    def __init__():
+        """
+        Initilizes the object.
+        """
+
 class SPOTTED_STAR:
     """
     Spotted star object.
@@ -427,3 +436,12 @@ class SPOTTED_STAR:
         if save_path:
             anim.save(save_path, fps=int(1000 / interval))
         return anim
+
+class ACTIVE_STAR:
+    """
+    Active star object.
+    """
+    def __init__():
+        """
+        Initilizes the object.
+        """
