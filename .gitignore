@@ -1,0 +1,35 @@
+# Byte-compiled / Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Packaging & build artifacts (pip install -e ., wheel, dist)
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+
+# Jupyter Notebook checkpoints & scratch notebooks
+.ipynb_checkpoints/
+*playground*.ipynb
+testing_*.ipynb
+
+# Rendered animations & test plots
+*.mp4
+*.gif
+*.png
+*.pdf
+
+# Virtual & Conda environments
+.venv/
+venv/
+env/
+
+# IDE & OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*~
+*.swp

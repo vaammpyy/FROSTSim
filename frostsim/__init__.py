@@ -1,0 +1,3 @@
+from .core import STAR, SPOTS, FLARES, SPOTTED_STAR, ACTIVE_STAR
+
+__all__ = ['STAR', 'SPOTS', 'FLARES', 'SPOTTED_STAR', 'ACTIVE_STAR']
