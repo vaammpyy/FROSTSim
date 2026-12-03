@@ -4,6 +4,136 @@ from astropy.coordinates.matrix_utilities import rotation_matrix
 from astropy.units import deg
 from matplotlib.animation import FuncAnimation
 from scipy.stats import poisson
+import pandas as pd
+
+def FINDflare(flux, error, N1=3, N2=1, N3=3, find_transit=False,
+            avg_std=False, std_window=7,
+            returnbinary=False, debug=False):
+    '''
+    The algorithm for local changes due to flares defined by
+    S. W. Chang et al. (2015), Eqn. 3a-d
+    http://arxiv.org/abs/1510.01005
+
+    Note: this algorithm originally ran over sections without "changes" as
+    defined by Change Point Analysis. May have serious problems for data
+    with dramatic starspot activity. If possible, remove starspot first!
+
+    Parameters
+    ----------
+    flux : numpy array
+        data to search over
+    error : numpy array
+        errors corresponding to data.
+    N1 : int, optional
+        Coefficient from original paper (Default is 3)
+        How many times above the stddev is required.
+    N2 : int, optional
+        Coefficient from original paper (Default is 1)
+        How many times above the stddev and uncertainty is required
+    N3 : int, optional
+        Coefficient from original paper (Default is 3)
+        The number of consecutive points required to flag as a flare
+    find_transit : bool, optional
+        If True the algorithm will find transit instead of flares.
+    avg_std : bool, optional
+        Should the "sigma" in this data be computed by the median of
+        the rolling().std()? (Default is False)
+        (Not part of original algorithm)
+    std_window : float, optional
+        If avg_std=True, how big of a window should it use?
+        (Default is 25 data points)
+        (Not part of original algorithm)
+    returnbinary : bool, optional
+        Should code return the start and stop indicies of flares (default,
+        set to False) or a binary array where 1=flares (set to True)
+        (Not part of original algorithm)
+    '''
+
+    med_i = np.nanmedian(flux)
+
+    if debug is True:
+        print("DEBUG: med_i = " + str(med_i))
+    
+    #.... I took this out to input my own standard deviations
+    if avg_std is False:        
+        sig_i = np.nanstd(flux) # just the stddev of the window #this was the original 
+
+    else:
+        # take the average of the rolling stddev in the window.
+        # better for windows w/ significant starspots being removed
+        sig_i = np.nanmedian(pd.Series(flux).rolling(std_window, center=True).std())
+    if debug is True:
+        print("DEBUG: sig_i = " + str(sig_i))
+
+    ca = flux - med_i
+    cb = np.abs(flux - med_i) / sig_i
+    cc = np.abs(flux - med_i - error) / sig_i
+
+    if debug is True:
+        print("DEBUG: ")
+        print(sum(ca>0))
+        print(sum(cb>N1))
+        print(sum(cc>N2))
+
+    # pass cuts from Eqns 3a,b,c
+    if find_transit:
+        ctmp = np.where((ca < 0) & (cb > N1) & (cc > N2))
+    else:
+        ctmp = np.where((ca > 0) & (cb > N1) & (cc > N2))
+
+    cindx = np.zeros_like(flux)
+    cindx[ctmp] = 1
+
+    # Need to find cumulative number of points that pass "ctmp"
+    # Count in reverse!
+    ConM = np.zeros_like(flux)
+    # this requires a full pass thru the data -> bottleneck
+    for k in range(2, len(flux)):
+        ConM[-k] = cindx[-k] * (ConM[-(k-1)] + cindx[-k])
+
+    # these only defined between dl[i] and dr[i]
+    # find flare start where values in ConM switch from 0 to >=N3
+    istart_i = np.where((ConM[1:] >= N3) &
+                        (ConM[0:-1] - ConM[1:] < 0))[0] + 1
+
+    # use the value of ConM to determine how many points away stop is
+    istop_i = istart_i + (ConM[istart_i] - 1)
+
+    istart_i = np.array(istart_i, dtype=np.int64)
+    istop_i = np.array(istop_i, dtype=np.int64)
+
+    if returnbinary is False:
+        return np.array([istart_i, istop_i])
+    else:
+        bin_out = np.zeros_like(flux, dtype=np.int64)
+        for k in range(len(istart_i)):
+            bin_out[istart_i[k]:istop_i[k]+1] = 1
+        return bin_out
+
+def _spot_amplitude(flux_t_peak, flux_max, flux_min):
+    """
+    Calculates the spot amplitude.
+
+    Calculates the spot amplitude of a flare using the formula mentioned in 
+    Zhang et al. 2025. It's a value between -1 and 1, where 1 represents point
+    near the peak of lightcurve and -1 represents point near the trough of the
+    lightcurve.
+
+    Parameters
+    ----------
+    flux_t_peak : float
+        Flux of the rotation model at flare peak time.
+    flux_max : float
+        Maximum value of flux in the local window.
+    flux_min : float
+        Minimum value of flux in the local window.
+
+    Returns
+    -------
+    spot_amplitude : float
+        Spot amplitude of the flare.
+    """
+    return (2*(flux_t_peak - flux_min)/(flux_max - flux_min) - 1)[0]
 
 class STAR:
     """
@@ -27,6 +157,8 @@ class STAR:
         Rotational matrix for transforming star's coordinates to observers coordinates.
     self.photosphere_norm : float
         Normalization factor for the limb darkened star.
+    self.flare_rate : float
+        Number of flares per day for the star.
     
     Methods
     -------
@@ -39,7 +171,7 @@ class STAR:
         star_frame --> obs_frame transformation.
     """
 
-    def __init__(self, name, rotational_period = None, inclination = None, obliquity = None, u1 = None, u2 = None):
+    def __init__(self, name, rotational_period = None, inclination = None, obliquity = 0, u1 = None, u2 = None):
         """
         Initializes the star class.
 
@@ -315,18 +447,27 @@ class FLARES:
     Attributes
     ----------
     """
-    def __init__(self, flare_rate = None, time = np.linspace(0, 1, 100)):
+    def __init__(self, flare_rate = None, time = np.linspace(0, 1, 100), rng = np.random.default_rng(seed=42)):
         """
         This initializes the flares.
-        FOR THE FINAL IMPLEMENTATION I DONT NEED TIME as I'LL SAMPLE deltaT array and then use that for the flare time peak.
 
+        Parameters
+        ----------
+        flare_rate : float
+            Flare rate of the star (# of flares / day).
+        rng : np.random.default_rng
+            numpy rng.
         """
-        self.flare_rate = None
+        # converting the flare rate from flares per day to flares per T_baseline.
+        t_baseline = time[-1] - time[0]
+        flare_rate *= t_baseline
+
+        self.flare_rate = flare_rate
         self.time = time
         self.flares = {"t_peak": [],
                                 "amplitude": [],
                                 "fwhm": []}
-        self._get_flares(flare_rate=flare_rate)
+        self._get_flares(flare_rate=flare_rate, rng=rng)
         self._compute_flare_lightcurve()
     
     def _compute_flare_lightcurve(self):
@@ -389,9 +530,9 @@ class FLARES:
 
         return flare
  
-    def _get_flares(self, flare_rate=10):
+    def _get_flares(self, flare_rate=10, rng = np.random.default_rng(seed=42)):
         """
-        Takes in a flare rate (numbers/day) and samples number of flares with flare parameters for the lightcurve.
+        Takes in a flare rate (numbers/T_baseline) and samples number of flares with flare parameters for the lightcurve.
         THIS IMPLEMENTATION IS INCORRECT, FOR PROPER POISSON PROCESS TREATMENT YOU NEED TO SAMPLE TIME BETWEEN THE FLARES
         FROM A POISSON DISTRIBUTION
 
@@ -399,6 +540,8 @@ class FLARES:
         ----------
         flare_rate : int
             Flare rate in number of flares per day. (Still need to decide what this should be)
+        rng : np.random.default_rng
+            numpy rng.
 
         Attributes
         -------
@@ -407,11 +550,11 @@ class FLARES:
             'amplitude': [ ], 
             'fwhm': [ ]}
         """
-        N_flares = poisson.rvs(mu=flare_rate)
+        N_flares = poisson.rvs(mu=flare_rate, random_state = rng)
 
-        log10_fwhm = np.random.uniform(low=1.0, high=3.5, size=N_flares) # in seconds
-        log10_ampl = np.random.uniform(low=-2.0, high=0.0, size=N_flares) # in relative amplitude
-        t_peak = np.random.choice(self.time, size=N_flares)
+        log10_fwhm = rng.uniform(low=1.0, high=3.5, size=N_flares) # in seconds
+        log10_ampl = rng.uniform(low=-2.0, high=0.0, size=N_flares) # in relative amplitude
+        t_peak = rng.choice(self.time, size=N_flares) + (2*rng.random(size=N_flares)-1) * (self.time[1]-self.time[0])
 
         self.flares['t_peak'] = t_peak
         self.flares['amplitude'] = 10**(log10_ampl)
@@ -552,6 +695,20 @@ class ACTIVE_STAR:
         SPOTS object.
     flares : FLARES
         FLARES object
+    lightcurves : dict
+        {'lightcurve': [], total lightcurve
+        'spot_lc': [], spot only lightcurve
+        'flare_lc': []} flare only lightcurve
+    detected_flares : dict
+        {'i_start': [],
+        'i_stop': [],
+        't_start': [], (days)
+        't_peak': [], (days)
+        't_stop': [], (days)
+        'duration': [], (seconds)
+        'amplitude': [], (normalized flux)
+        'spot_amplitude': [],
+        'flux_t_peak': []}
     """
     def __init__(self, star: STAR, spots: SPOTS, flares: FLARES):
         """
@@ -569,10 +726,19 @@ class ACTIVE_STAR:
         self.star = star
         self.spots = spots
         self.flares = flares
+        self.detected_flares = {'i_start': [],
+            'i_stop': [],
+            't_start': [],
+            't_peak': [],
+            't_stop': [],
+            'duration': [],
+            'amplitude': [],
+            'spot_amplitude': [],
+            'flux_t_peak': []}
 
         # Making a flare template
         flare_patch_template = SPOTS._make_a_patch(
-            patch_radius_deg=0.2, N_rings=3, N_phi=5
+            patch_radius_deg=0.9, N_rings=3, N_phi=5 # Value for the flare patch is coming from Table 1 Ilin et al. 2023
         )
 
         lat_fl_template_rad = np.deg2rad(flare_patch_template['lat'])
@@ -604,22 +770,20 @@ class ACTIVE_STAR:
                 (1.0 - self.spots.spot_segments['contrast']) * self.spots.spot_segments['area']
             )
 
-    def _add_flares_on_spots(self, seed):
+    def _add_flares_on_spots(self, rng = np.random.default_rng(seed=42)):
         """
         This function adds the flares on spots. Larger spots will be more likely to be chosen.
 
         Parameters
         ----------
-        seed : float
-            rng seed.
+        rng : np.random.default_rng
+            rng seed. If None then reseeds using np.random.seed.
         """
-        if seed is not None:
-            np.random.seed(seed)
 
         N_flares = len(self.flares.flares['t_peak'])
         N_segments = len(self.spots.spot_segments['latitude'])
 
-        segment_idx = np.random.randint(0, N_segments, size=N_flares)
+        segment_idx = rng.integers(low = 0, high = N_segments, size=N_flares)
 
         target_lats = self.spots.spot_segments['latitude'][segment_idx] + np.random.random(size=N_flares) * 0.5
         target_lons = self.spots.spot_segments['longitude'][segment_idx] + np.random.random(size=N_flares) * 0.5
@@ -650,7 +814,7 @@ class ACTIVE_STAR:
             np.sin(np.deg2rad(target_lats)),
         ])
 
-    def compute_lightcurve(self, time, seed_spots=0, return_animation_data=False):
+    def compute_lightcurve(self, time, seed_spots=0, return_animation_data = False, return_components = False, rng = np.random.default_rng(seed=42)):
         """
         Computes the light curve over the time array (days), and optionally
         precomputes projected geometry and flux data for animation.
@@ -664,6 +828,10 @@ class ACTIVE_STAR:
             per-flare flux time series for `animate()`.
         seed_spots : float, optional
             Seed for the rng to add flares on spot patches.
+        return_components : bool, optional
+            If True it will return the total_lc, spot_lc and flare_lc.
+        rng : np.random.default_rng
+            rng seed. If None then reseeds using np.random.seed.
 
         Returns
         -------
@@ -674,7 +842,7 @@ class ACTIVE_STAR:
         anim_data : dict (only if return_animation_data=True)
             Precomputed coordinates, polygons, and per-flare fluxes.
         """
-        self._add_flares_on_spots(seed=seed_spots)
+        self._add_flares_on_spots(rng=rng)
 
         time = np.asarray(time, dtype=np.float64)
         R_total = self.star._compute_R_total(time=time)
@@ -723,9 +891,20 @@ class ACTIVE_STAR:
                     flare_flux_ts[i0:i1, i] = flare_flux_i
 
         total_lc = 1.0 + dF_spots + dF_flares
+        spot_lc = 1.0 + dF_spots
+        flare_lc = dF_flares
+
+        self.lightcurves = {'lightcurve': total_lc,
+                            'spot_lc': spot_lc,
+                            'flare_lc': flare_lc}
+        
+        self.time = time
 
         if not return_animation_data:
-            return total_lc, time
+            if return_components:
+                return total_lc, spot_lc, flare_lc, time
+            else:
+                return total_lc, time
 
         # --- Precompute all 3D -> 2D sky projections for animate() ---
         lon_grid = np.linspace(0, 2 * np.pi, 200)
@@ -796,6 +975,59 @@ class ACTIVE_STAR:
             )
 
         return total_lc, time, anim_data
+
+    def detect_flares(self):
+        """
+        This function will detect the flares in the active star.
+
+        Attributes
+        ----------
+        detected_flares : dict
+            {'i_start': [],
+            'i_stop': [],
+            't_start': [], (days)
+            't_peak': [], (days)
+            't_stop': [], (days)
+            'duration': [], (seconds)
+            'amplitude': [], (normalized flux)
+            'spot_amplitude': []}
+        """
+        flare_flux = self.lightcurves['flare_lc']
+        flare_flux_err = np.ones(len(self.lightcurves['flare_lc']))
+        start, stop = FINDflare(flux=flare_flux, error=flare_flux_err, N1=3, N2=1, N3=3, avg_std=True, std_window=5)
+
+        for i in range(len(start)):
+            flare_chunk = flare_flux[start[i]:stop[i]+1]
+            flare_peak_index = start[i]+np.argmax(flare_flux[start[i]:stop[i]+1])
+            flare_t_peak = self.time[flare_peak_index]
+
+            self.detected_flares['i_start'].append(start[i])
+            self.detected_flares['i_stop'].append(stop[i])
+            self.detected_flares['t_start'].append(self.time[start[i]])
+            self.detected_flares['t_peak'].append(flare_t_peak)
+            self.detected_flares['t_stop'].append(self.time[stop[i]])
+            self.detected_flares['duration'].append((self.time[stop[i]] - self.time[start[i]]) * 86400)
+            self.detected_flares['amplitude'].append(flare_flux[flare_peak_index])
+
+            p_rot = self.star.p_rot
+            window = 4*p_rot
+
+            t_peak = flare_t_peak
+            arg_t_peak = np.where(self.time == t_peak)[0]
+
+            mask = np.where(np.absolute(self.time-t_peak)<=window/2)[0]
+
+            flux_t_peak = self.lightcurves['lightcurve'][arg_t_peak]
+            self.detected_flares['flux_t_peak'].append(flux_t_peak)
+
+            spot_flux = self.lightcurves['spot_lc']
+            flux_t_peak = spot_flux[arg_t_peak]
+            flux_max = max(spot_flux[mask])
+            flux_min = min(spot_flux[mask])
+
+            spot_amp = _spot_amplitude(flux_t_peak, flux_max, flux_min)
+
+            self.detected_flares['spot_amplitude'].append(spot_amp)
 
     def animate(self, time, step=None, interval=40, save_path=None):
         """
