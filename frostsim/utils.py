@@ -2,7 +2,7 @@ import numpy as np
 
 from .core import STAR, SPOTS, FLARES, ACTIVE_STAR, FINDflare, _spot_amplitude
 
-def _sample_spot_parameters(spot_type = '0P1E'):
+def _sample_spot_parameters(spot_type = '0P1E', rng=np.random.default_rng(seed=42)):
     """
     This function samples the spot latitude, longitude and constrast for N_spots.
 
@@ -13,6 +13,8 @@ def _sample_spot_parameters(spot_type = '0P1E'):
     spot_type : str
         Spot type code. Format N_polarPN_equatorialE, examples: 0P1E (zero polar and one equatorial spots)
             1P0E (1 polar and zero equatorial spots), 2P3E (two polar and three equatorial spots).
+    rng : np.random.default_rng
+        RNG
     
     Returns
     -------
@@ -29,19 +31,17 @@ def _sample_spot_parameters(spot_type = '0P1E'):
 
     # radius are in the order; first radii are of the polar spots and the next ones are of the equatorial spots.
     # The limits on the radius is coming from the tables in Ikuta et al. 2023.
-    spot_radii = np.random.uniform(low=5.0, high=30.0, size=N_spots)
-
-    spot_longitude = np.random.uniform(low=0.0, high=360.0)
+    spot_radii = rng.uniform(low=5.0, high=30.0, size=N_spots)
 
     spot_longitudes = []
     spot_latitudes = []
     spot_contrast = []
 
     if N_polar:
-        spot_lon = np.random.uniform(low = 0.0, high = 360.0)
+        spot_lon = rng.uniform(low = 0.0, high = 360.0)
         spot_longitudes.append(spot_lon)
 
-        spot_lat = np.random.uniform(low = 70.0, high = 90.0) * np.random.choice([-1, 1])
+        spot_lat = rng.uniform(low = 70.0, high = 90.0) * rng.choice([-1, 1])
         spot_latitudes.append(spot_lat)
 
         spot_contrast.append(0.5)
@@ -49,10 +49,10 @@ def _sample_spot_parameters(spot_type = '0P1E'):
         #     angular_distance = angular_separation(l)
     
     if N_equatorial:
-        spot_lon = np.random.uniform(low = 0.0, high = 360.0)
+        spot_lon = rng.uniform(low = 0.0, high = 360.0)
         spot_longitudes.append(spot_lon)
 
-        spot_lat = np.random.uniform(low = 0.0, high = 35.0) * np.random.choice([-1, 1])
+        spot_lat = rng.uniform(low = 0.0, high = 35.0) * rng.choice([-1, 1])
         spot_latitudes.append(spot_lat)
         spot_contrast.append(0.5)
     
@@ -114,7 +114,7 @@ def make_active_star_population(N_stars = 200, u1=0.5079, u2=0.2239, prot_min = 
         star = STAR(name=star_name, rotational_period=p_rot,
                     inclination=inc, obliquity=obl, u1=u1, u2=u2)
 
-        spots_dict = _sample_spot_parameters(spot_type=spot_type)
+        spots_dict = _sample_spot_parameters(spot_type=spot_type, rng=rng)
 
         spots = SPOTS(contrasts=spots_dict['contrast'],
                         radii = spots_dict['radii'],
