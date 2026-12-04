@@ -785,8 +785,8 @@ class ACTIVE_STAR:
 
         segment_idx = rng.integers(low = 0, high = N_segments, size=N_flares)
 
-        target_lats = self.spots.spot_segments['latitude'][segment_idx] + np.random.random(size=N_flares) * 0.5
-        target_lons = self.spots.spot_segments['longitude'][segment_idx] + np.random.random(size=N_flares) * 0.5
+        target_lats = self.spots.spot_segments['latitude'][segment_idx] + rng.random(size=N_flares) * 0.5
+        target_lons = self.spots.spot_segments['longitude'][segment_idx] + rng.random(size=N_flares) * 0.5
 
         # Rotate north pole [0, 0, 1] -> [cos(lat)cos(lon), cos(lat)sin(lon), sin(lat)]
         theta = np.deg2rad(90.0 - target_lats)
@@ -853,7 +853,7 @@ class ACTIVE_STAR:
         dF_spots = np.zeros_like(time, dtype=np.float64)
         if has_spots:
             spot_visibility = np.clip(R_total_x @ self.spots_xyz.T, 0.0, None)
-            dF_spots = -((self.star.LD(spot_visibility) * spot_visibility) @ self.spots_weight)
+            dF_spots = -((self.star.LD(spot_visibility) * spot_visibility) @ self.spots_weight) / self.star.photosphere_norm
 
         # Flare emission with amplitude-dependent cutoff
         cutoff_th = 1e-6
