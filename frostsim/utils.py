@@ -1,5 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import pandas as pd
 
 from .core import STAR, SPOTS, FLARES, ACTIVE_STAR, FINDflare, _spot_amplitude
 
@@ -217,7 +218,7 @@ def _sample_spot_parameters(
             'contrast': spot_contrast}
         
 def make_active_star_population(N_stars = 200, u1=0.5079, u2=0.2239, prot_min = 0.02, prot_max = 30, spot_type = '0P1E', time = np.linspace(0, 10, 1000),
-                            flare_rate = 0.04, rng = np.random.default_rng(seed = 42)):
+                            flare_rate = 0.04, rng = np.random.default_rng(seed = 42), save_path=''):
     """
     This function will make a population of STARs with random inclination, obliquity and P_rot.
 
@@ -242,6 +243,8 @@ def make_active_star_population(N_stars = 200, u1=0.5079, u2=0.2239, prot_min = 
         Flare rate (per day) for the stellar population. (per day)
     rng : np.random.rng
         Random number generator.
+    save_path : str
+        Path to save the dictionary.
     
     Returns
     -------
@@ -288,5 +291,9 @@ def make_active_star_population(N_stars = 200, u1=0.5079, u2=0.2239, prot_min = 
         active_stars['lightcurve'].append(lightcurve)
         active_stars['spot_lc'].append(spots_lc)
         active_stars['flare_lc'].append(flares_lc)
+
+        if save_path:
+            df = pd.DataFrame(active_stars)
+            df.to_pickle(save_path)
     
     return active_stars
