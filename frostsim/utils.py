@@ -292,8 +292,8 @@ def make_active_star_population(N_stars = 200, u1=0.5079, u2=0.2239, prot_min = 
         active_stars['spot_lc'].append(spots_lc)
         active_stars['flare_lc'].append(flares_lc)
 
-        if save_path:
-            df = pd.DataFrame(active_stars)
-            df.to_pickle(save_path)
+    if save_path:
+        df = pd.DataFrame(active_stars)
+        df.to_pickle(save_path)
     
     return active_stars
