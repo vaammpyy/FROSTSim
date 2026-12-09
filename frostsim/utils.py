@@ -4,66 +4,6 @@ import pandas as pd
 
 from .core import STAR, SPOTS, FLARES, ACTIVE_STAR, FINDflare, _spot_amplitude
 
-def __sample_spot_parameters(spot_type = '0P1E', rng=np.random.default_rng(seed=42)):
-    """
-    DEPRECATED
-    This function samples the spot latitude, longitude and constrast for N_spots.
-
-    Current implementation works for '0P1E' and '1P0E' cases only.
-
-    Parameters
-    ----------
-    spot_type : str
-        Spot type code. Format N_polarPN_equatorialE, examples: 0P1E (zero polar and one equatorial spots)
-            1P0E (1 polar and zero equatorial spots), 2P3E (two polar and three equatorial spots).
-    rng : np.random.default_rng
-        RNG
-    
-    Returns
-    -------
-    spots_dict : dict
-             {'radii': [],
-            'latitude': [],
-            'longitude': [],
-            'contrast': []}
-    """
-    N_polar = int(spot_type[0])
-    N_equatorial = int(spot_type[2])
-
-    N_spots = N_polar + N_equatorial
-
-    # radius are in the order; first radii are of the polar spots and the next ones are of the equatorial spots.
-    # The limits on the radius is coming from the tables in Ikuta et al. 2023.
-    spot_radii = rng.uniform(low=5.0, high=30.0, size=N_spots)
-
-    spot_longitudes = []
-    spot_latitudes = []
-    spot_contrast = []
-
-    if N_polar:
-        spot_lon = rng.uniform(low = 0.0, high = 360.0)
-        spot_longitudes.append(spot_lon)
-
-        spot_lat = rng.uniform(low = 70.0, high = 90.0) * rng.choice([-1, 1])
-        spot_latitudes.append(spot_lat)
-
-        spot_contrast.append(0.5)
-        # for i in range(N_polar - 1):
-        #     angular_distance = angular_separation(l)
-    
-    if N_equatorial:
-        spot_lon = rng.uniform(low = 0.0, high = 360.0)
-        spot_longitudes.append(spot_lon)
-
-        spot_lat = rng.uniform(low = 0.0, high = 35.0) * rng.choice([-1, 1])
-        spot_latitudes.append(spot_lat)
-        spot_contrast.append(0.5)
-    
-    return {'radii': spot_radii,
-            'latitude': spot_latitudes,
-            'longitude': spot_longitudes,
-            'contrast': spot_contrast}
-
 def _sample_spot_parameters(
     spot_type='0P1E', rng=np.random.default_rng(seed=42), plot=False
 ):
